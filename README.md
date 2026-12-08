@@ -1,0 +1,1 @@
+# society-management-2.0
