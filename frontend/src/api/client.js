@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: 'https://society-management-2-0.onrender.com',
+  baseURL: 'https://society-management-2-0.onrender.com/api',
 });
 
 api.interceptors.request.use((config) => {
