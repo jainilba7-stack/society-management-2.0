@@ -25,7 +25,7 @@ const resolveBlock = async (input) => {
 export const getAllFlats = async (req, res, next) => {
   try {
     const { blockId, block, occupancyStatus, search } = req.query;
-    let query = {};
+    const query = {};
     const inputBlock = blockId || block;
 
     if ((req.user.role === 'secretary' || req.user.role === 'resident') && req.user.block) {
@@ -44,6 +44,7 @@ export const getAllFlats = async (req, res, next) => {
         { flatNumber: { $regex: search, $options: 'i' } },
         { ownerName: { $regex: search, $options: 'i' } },
         { phone: { $regex: search, $options: 'i' } },
+        { electricityConsumerNumber: { $regex: search, $options: 'i' } },
       ];
     }
 
@@ -60,7 +61,18 @@ export const getAllFlats = async (req, res, next) => {
 
 export const createFlat = async (req, res, next) => {
   try {
-    const { flatNumber, blockId, block, ownerName, phone, email, familyMembers, occupancyStatus } = req.body;
+    const {
+      flatNumber,
+      blockId,
+      block,
+      ownerName,
+      phone,
+      email,
+      familyMembers,
+      occupancyStatus,
+      utilityProvider,
+      electricityConsumerNumber,
+    } = req.body;
     const inputBlock = blockId || block || (req.user.role === 'secretary' ? req.user.block?.toString() : '');
 
     if (!inputBlock) {
@@ -92,6 +104,8 @@ export const createFlat = async (req, res, next) => {
       email: email || '',
       familyMembers: familyMembers || 1,
       occupancyStatus: occupancyStatus || 'occupied',
+      utilityProvider: utilityProvider || 'Torrent Power',
+      electricityConsumerNumber: electricityConsumerNumber ? electricityConsumerNumber.trim() : '',
     });
 
     await ActivityLog.create({
@@ -110,7 +124,17 @@ export const createFlat = async (req, res, next) => {
 export const updateFlat = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { ownerName, phone, email, familyMembers, occupancyStatus, maintenanceStatus, residentId } = req.body;
+    const {
+      ownerName,
+      phone,
+      email,
+      familyMembers,
+      occupancyStatus,
+      maintenanceStatus,
+      residentId,
+      utilityProvider,
+      electricityConsumerNumber,
+    } = req.body;
 
     const flat = await Flat.findById(id).populate('block');
     if (!flat) {
@@ -127,6 +151,8 @@ export const updateFlat = async (req, res, next) => {
     if (familyMembers !== undefined) flat.familyMembers = familyMembers;
     if (occupancyStatus !== undefined) flat.occupancyStatus = occupancyStatus;
     if (maintenanceStatus !== undefined) flat.maintenanceStatus = maintenanceStatus;
+    if (utilityProvider !== undefined) flat.utilityProvider = utilityProvider;
+    if (electricityConsumerNumber !== undefined) flat.electricityConsumerNumber = electricityConsumerNumber.trim();
 
     if (residentId) {
       const user = await User.findById(residentId);
@@ -141,6 +167,35 @@ export const updateFlat = async (req, res, next) => {
 
     await flat.save();
     res.status(200).json({ success: true, message: 'Flat updated successfully', flat });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateMyUtility = async (req, res, next) => {
+  try {
+    const { utilityProvider, electricityConsumerNumber } = req.body;
+
+    let flat = null;
+    if (req.user.flat) {
+      flat = await Flat.findById(req.user.flat);
+    } else if (req.user.flatNumber) {
+      flat = await Flat.findOne({ flatNumber: req.user.flatNumber.toUpperCase() });
+    }
+
+    if (!flat) {
+      return res.status(404).json({ success: false, message: 'No flat is currently linked to your account' });
+    }
+
+    if (utilityProvider) flat.utilityProvider = utilityProvider;
+    if (electricityConsumerNumber !== undefined) flat.electricityConsumerNumber = electricityConsumerNumber.trim();
+    await flat.save();
+
+    res.status(200).json({
+      success: true,
+      message: `Updated utility details for Flat ${flat.flatNumber}`,
+      flat,
+    });
   } catch (error) {
     next(error);
   }

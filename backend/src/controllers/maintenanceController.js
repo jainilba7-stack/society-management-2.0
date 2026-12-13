@@ -122,13 +122,15 @@ export const getBills = async (req, res, next) => {
 
 export const getPayments = async (req, res, next) => {
   try {
-    const { blockId, status } = req.query;
+    const { blockId, status, scope } = req.query;
     const query = {};
 
-    if (req.user.role === 'secretary') {
+    if (scope === 'mine' || req.user.role === 'resident') {
+      const orConditions = [{ resident: req.user._id }];
+      if (req.user.flat) orConditions.push({ flat: req.user.flat });
+      query.$or = orConditions;
+    } else if (req.user.role === 'secretary') {
       if (req.user.block) query.block = req.user.block;
-    } else if (req.user.role === 'resident') {
-      query.resident = req.user._id;
     } else if (blockId) {
       query.block = blockId;
     }

@@ -23,6 +23,8 @@ export default function FlatsPage() {
     email: '',
     familyMembers: 1,
     occupancyStatus: 'occupied',
+    utilityProvider: 'Torrent Power',
+    electricityConsumerNumber: '',
   });
 
   const canManage = user?.role === 'admin' || user?.role === 'secretary';
@@ -52,7 +54,17 @@ export default function FlatsPage() {
       if (res.success) {
         showToast('Flat added successfully', 'success');
         setCreateOpen(false);
-        setForm({ flatNumber: '', block: '', ownerName: '', phone: '', email: '', familyMembers: 1, occupancyStatus: 'occupied' });
+        setForm({
+          flatNumber: '',
+          block: '',
+          ownerName: '',
+          phone: '',
+          email: '',
+          familyMembers: 1,
+          occupancyStatus: 'occupied',
+          utilityProvider: 'Torrent Power',
+          electricityConsumerNumber: '',
+        });
         loadFlats();
       }
     } catch (err) {
@@ -143,6 +155,7 @@ export default function FlatsPage() {
               <th className="px-6 py-3.5">Block</th>
               <th className="px-6 py-3.5">Owner</th>
               <th className="px-6 py-3.5">Contact</th>
+              <th className="px-6 py-3.5">Utility / Service No</th>
               <th className="px-6 py-3.5">Occupancy</th>
               <th className="px-6 py-3.5">Maintenance</th>
               {user?.role === 'admin' && <th className="px-6 py-3.5 text-right">Actions</th>}
@@ -157,6 +170,10 @@ export default function FlatsPage() {
                 <td className="px-6 py-4 font-semibold text-slate-700">{f.block?.name || 'N/A'}</td>
                 <td className="px-6 py-4 text-slate-800 font-semibold">{f.ownerName || 'Unassigned'}</td>
                 <td className="px-6 py-4 text-xs text-slate-500">{f.phone || f.email || '—'}</td>
+                <td className="px-6 py-4 text-xs">
+                  <p className="font-bold text-slate-700">{f.utilityProvider || 'Torrent Power'}</p>
+                  <p className="font-mono text-slate-500">{f.electricityConsumerNumber || 'Not linked'}</p>
+                </td>
                 <td className="px-6 py-4"><StatusBadge status={f.occupancyStatus} /></td>
                 <td className="px-6 py-4"><StatusBadge status={f.maintenanceStatus} /></td>
                 {user?.role === 'admin' && (
@@ -170,7 +187,7 @@ export default function FlatsPage() {
             ))}
             {flats.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-6 py-10 text-center text-sm text-slate-400">No flats found</td>
+                <td colSpan={8} className="px-6 py-10 text-center text-sm text-slate-400">No flats found</td>
               </tr>
             )}
           </tbody>
@@ -236,6 +253,34 @@ export default function FlatsPage() {
                 <option value="vacant">Vacant</option>
                 <option value="rented">Rented</option>
               </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Utility Provider</label>
+              <select
+                value={form.utilityProvider}
+                onChange={(e) => setForm({ ...form, utilityProvider: e.target.value })}
+                className="input-field"
+              >
+                <option value="Torrent Power">Torrent Power</option>
+                <option value="DGVCL">DGVCL</option>
+                <option value="UGVCL">UGVCL</option>
+                <option value="MGVCL">MGVCL</option>
+                <option value="PGVCL">PGVCL</option>
+                <option value="Society Sub-Meter">Society Sub-Meter</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Consumer / Service No.</label>
+              <input
+                type="text"
+                value={form.electricityConsumerNumber}
+                onChange={(e) => setForm({ ...form, electricityConsumerNumber: e.target.value })}
+                placeholder="e.g. TP-A105-9001"
+                className="input-field"
+              />
             </div>
           </div>
           <button type="submit" className="btn-aqua w-full">Create Flat</button>

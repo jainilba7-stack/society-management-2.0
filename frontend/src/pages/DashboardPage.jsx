@@ -39,7 +39,8 @@ export default function DashboardPage() {
   const { showToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [dashboardData, setDashboardData] = useState(null);
-  const [residentData, setResidentData] = useState({ payments: [], complaints: [], announcements: [] });
+  const [residentData, setResidentData] = useState({ payments: [], electricity: [], complaints: [], announcements: [] });
+  const [personalDues, setPersonalDues] = useState({ maintenance: 0, electricity: 0 });
   const [insights, setInsights] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
 
@@ -49,19 +50,32 @@ export default function DashboardPage() {
     setLoading(true);
     try {
       if (role === 'resident') {
-        const [payRes, compRes, annRes] = await Promise.all([
-          api.get('/maintenance/payments'),
+        const [payRes, elecRes, compRes, annRes] = await Promise.all([
+          api.get('/maintenance/payments?scope=mine'),
+          api.get('/electricity/my-bills'),
           api.get('/complaints'),
           api.get('/announcements'),
         ]);
         setResidentData({
           payments: payRes.payments || [],
+          electricity: elecRes.bills || [],
           complaints: compRes.complaints || [],
           announcements: annRes.announcements || [],
         });
       } else {
-        const res = await api.get('/reports/stats');
+        const [res, myPayRes, myElecRes] = await Promise.all([
+          api.get('/reports/stats'),
+          api.get('/maintenance/payments?scope=mine'),
+          api.get('/electricity/my-bills'),
+        ]);
         if (res.success) setDashboardData(res);
+        const maintPending = (myPayRes.payments || [])
+          .filter((p) => p.status === 'pending')
+          .reduce((s, p) => s + (p.totalPaid || p.amount || 0), 0);
+        const elecPending = (myElecRes.bills || [])
+          .filter((b) => b.status !== 'paid')
+          .reduce((s, b) => s + (b.amount || 0), 0);
+        setPersonalDues({ maintenance: maintPending, electricity: elecPending });
       }
     } catch (err) {
       showToast(err.message, 'error');
@@ -99,6 +113,8 @@ export default function DashboardPage() {
   if (role === 'resident') {
     const pendingPayments = residentData.payments.filter((p) => p.status === 'pending');
     const pendingTotal = pendingPayments.reduce((s, p) => s + (p.totalPaid || p.amount || 0), 0);
+    const pendingElec = residentData.electricity.filter((e) => e.status !== 'paid');
+    const pendingElecTotal = pendingElec.reduce((s, e) => s + (e.amount || 0), 0);
     const openComplaints = residentData.complaints.filter((c) => c.status !== 'Resolved' && c.status !== 'Rejected');
 
     return (
@@ -150,7 +166,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="card-surface p-5 card-hover">
             <p className="text-xs font-bold text-slate-500">My Flat</p>
             <p className="text-2xl font-extrabold text-slate-900 mt-1">{user?.flatNumber || 'N/A'}</p>
@@ -161,6 +177,13 @@ export default function DashboardPage() {
             <p className="text-2xl font-extrabold text-amber-600 mt-1">{formatCurrency(pendingTotal)}</p>
             <Link to="/maintenance" className="text-xs font-bold text-[#0096c7] hover:underline mt-1 inline-flex items-center gap-1">
               {pendingPayments.length > 0 ? 'Pay Now' : 'View Bills'} <ArrowRight className="w-3 h-3" />
+            </Link>
+          </div>
+          <div className="card-surface p-5 card-hover">
+            <p className="text-xs font-bold text-slate-500">Pending Electricity</p>
+            <p className="text-2xl font-extrabold text-amber-600 mt-1">{formatCurrency(pendingElecTotal)}</p>
+            <Link to="/electricity" className="text-xs font-bold text-[#0096c7] hover:underline mt-1 inline-flex items-center gap-1">
+              {pendingElec.length > 0 ? 'Pay Light Bill' : 'View Bills'} <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
           <div className="card-surface p-5 card-hover">
@@ -298,6 +321,25 @@ export default function DashboardPage() {
                 </ul>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {user?.flatNumber && (
+        <div className="card-surface p-4 bg-gradient-to-r from-cyan-50/80 to-white border-cyan-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-extrabold text-[#0077b6] uppercase tracking-wider">
+              My Personal Flat Bills ({user.flatNumber})
+            </p>
+            <p className="text-sm text-slate-700 mt-0.5">
+              Pending Maintenance: <span className="font-extrabold text-slate-900">{formatCurrency(personalDues.maintenance)}</span>
+              {' • '}
+              Pending Electricity: <span className="font-extrabold text-slate-900">{formatCurrency(personalDues.electricity)}</span>
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Link to="/maintenance" className="btn-aqua-outline text-xs py-2 px-3">Pay Maintenance</Link>
+            <Link to="/electricity" className="btn-aqua text-xs py-2 px-3">Pay Light Bill</Link>
           </div>
         </div>
       )}

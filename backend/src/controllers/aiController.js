@@ -11,6 +11,26 @@ const buildRoleScopedContext = async (user) => {
   const userDoc = await User.findById(user._id).populate('block', 'name').lean();
   const blockName = userDoc?.block?.name || 'Unassigned';
 
+  // Fetch personal flat bills for ANY user who owns a flat (including Admin & Secretary)
+  let myPersonalDues = null;
+  if (userDoc?.flatNumber || userDoc?.flat) {
+    const [myMaint, myElec] = await Promise.all([
+      Payment.find({ resident: user._id }).populate('bill', 'month year').sort('-createdAt').limit(5).lean(),
+      ElectricityBill.find({
+        $or: [{ resident: user._id }, ...(userDoc.flatNumber ? [{ flatNumber: userDoc.flatNumber }] : [])],
+      })
+        .sort('-createdAt')
+        .limit(5)
+        .lean(),
+    ]);
+    myPersonalDues = {
+      myFlat: userDoc.flatNumber,
+      pendingMaintenanceINR: myMaint.filter((p) => p.status === 'pending').reduce((s, p) => s + (p.totalPaid || p.amount || 0), 0),
+      pendingElectricityINR: myElec.filter((e) => e.status !== 'paid').reduce((s, e) => s + (e.amount || 0), 0),
+      recentElectricityBills: myElec.map((e) => `${e.utilityProvider || 'Utility'} ${e.month} ${e.year}: ₹${e.amount} (${e.status})`),
+    };
+  }
+
   if (user.role === 'admin') {
     const [totalBlocks, totalFlats, totalResidents, paidPayments, pendingPayments, openComplaints, announcements, electricityPending] =
       await Promise.all([
@@ -30,6 +50,7 @@ const buildRoleScopedContext = async (user) => {
     return {
       roleLabel: 'Main Secretary (Admin)',
       scope: 'Entire Society',
+      myPersonalDues,
       stats: {
         totalBlocks,
         totalFlats,
@@ -37,7 +58,8 @@ const buildRoleScopedContext = async (user) => {
         totalCollectedINR: totalCollected,
         totalPendingINR: totalPending,
         openComplaintsCount: openComplaints.length,
-        pendingElectricityCount: electricityPending.length,
+        pendingCommonElectricityCount: electricityPending.filter((e) => e.billType === 'common_area' || !e.flatNumber).length,
+        pendingFlatElectricityCount: electricityPending.filter((e) => e.billType === 'flat' || e.flatNumber).length,
       },
       pendingFlatsSample: pendingPayments.map((p) => `${p.block?.name || ''} ${p.flat?.flatNumber || ''} (₹${p.amount})`),
       openComplaintsSample: openComplaints.map((c) => `[${c.priority}] ${c.category} - ${c.title} (${c.flatNumber}, ${c.status})`),
@@ -67,6 +89,7 @@ const buildRoleScopedContext = async (user) => {
     return {
       roleLabel: `Block Secretary (${blockName})`,
       scope: blockName,
+      myPersonalDues,
       stats: {
         totalFlats,
         totalResidents,

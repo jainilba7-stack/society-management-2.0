@@ -132,6 +132,8 @@ const seedData = async () => {
         familyMembers: resUser.familyMemberCount,
         occupancyStatus: 'occupied',
         maintenanceStatus: r.status,
+        utilityProvider: 'Torrent Power',
+        electricityConsumerNumber: `TP-${r.flatNo.replace('-', '')}-1042`,
       });
 
       resUser.flat = flat._id;
@@ -140,6 +142,44 @@ const seedData = async () => {
       createdResidents.push(resUser);
       createdFlats.push(flat);
     }
+
+    // Assign personal flats for Admin & Block A Secretary so they also pay their own flat bills
+    const adminFlat = await Flat.create({
+      flatNumber: 'A-105',
+      block: createdBlocks[0]._id,
+      resident: admin._id,
+      ownerName: admin.fullName,
+      phone: admin.phone,
+      email: admin.email,
+      familyMembers: 3,
+      occupancyStatus: 'occupied',
+      maintenanceStatus: 'pending',
+      utilityProvider: 'Torrent Power',
+      electricityConsumerNumber: 'TP-A105-9001',
+    });
+    admin.block = createdBlocks[0]._id;
+    admin.flat = adminFlat._id;
+    admin.flatNumber = adminFlat.flatNumber;
+    await admin.save();
+    createdFlats.push(adminFlat);
+
+    const secAFlat = await Flat.create({
+      flatNumber: 'A-106',
+      block: createdBlocks[0]._id,
+      resident: createdSecretaries[0]._id,
+      ownerName: createdSecretaries[0].fullName,
+      phone: createdSecretaries[0].phone,
+      email: createdSecretaries[0].email,
+      familyMembers: 4,
+      occupancyStatus: 'occupied',
+      maintenanceStatus: 'pending',
+      utilityProvider: 'Torrent Power',
+      electricityConsumerNumber: 'TP-A106-9002',
+    });
+    createdSecretaries[0].flat = secAFlat._id;
+    createdSecretaries[0].flatNumber = secAFlat.flatNumber;
+    await createdSecretaries[0].save();
+    createdFlats.push(secAFlat);
 
     const octBill = await MaintenanceBill.create({
       month: 'October',
@@ -169,19 +209,78 @@ const seedData = async () => {
       });
     }
 
-    for (let i = 0; i < 5; i++) {
+    // Personal flat electricity bills (residents, admin, and secretary pay their own!)
+    for (const flat of createdFlats.slice(0, 4)) {
       await ElectricityBill.create({
-        month: 'October',
+        billType: 'flat',
+        utilityProvider: flat.utilityProvider || 'Torrent Power',
+        consumerNumber: flat.electricityConsumerNumber || '',
+        month: 'December',
+        year: 2026,
+        block: flat.block,
+        flat: flat._id,
+        flatNumber: flat.flatNumber,
+        resident: flat.resident,
+        unitsConsumed: Math.floor(210 + Math.random() * 140),
+        meterReading: `TP-${Math.floor(40000 + Math.random() * 10000)}`,
+        amount: Math.floor(1500 + Math.random() * 1200),
+        dueDate: new Date('2026-12-20'),
+        description: `Torrent Power bill for Flat ${flat.flatNumber}`,
+        status: 'pending',
+      });
+    }
+
+    // Personal pending light bills for Admin (A-105) & Block A Sec (A-106)
+    await ElectricityBill.create({
+      billType: 'flat',
+      utilityProvider: 'Torrent Power',
+      consumerNumber: adminFlat.electricityConsumerNumber,
+      month: 'December',
+      year: 2026,
+      block: adminFlat.block,
+      flat: adminFlat._id,
+      flatNumber: adminFlat.flatNumber,
+      resident: admin._id,
+      unitsConsumed: 265,
+      meterReading: 'TP-48210',
+      amount: 1920,
+      dueDate: new Date('2026-12-20'),
+      description: 'Torrent Power personal bill for Flat A-105',
+      status: 'pending',
+    });
+
+    await ElectricityBill.create({
+      billType: 'flat',
+      utilityProvider: 'Torrent Power',
+      consumerNumber: secAFlat.electricityConsumerNumber,
+      month: 'December',
+      year: 2026,
+      block: secAFlat.block,
+      flat: secAFlat._id,
+      flatNumber: secAFlat.flatNumber,
+      resident: createdSecretaries[0]._id,
+      unitsConsumed: 230,
+      meterReading: 'TP-47905',
+      amount: 1680,
+      dueDate: new Date('2026-12-20'),
+      description: 'Torrent Power personal bill for Flat A-106',
+      status: 'pending',
+    });
+
+    // Common area electricity bills (managed by Admin / Block Secretary)
+    for (let i = 0; i < 4; i++) {
+      await ElectricityBill.create({
+        billType: 'common_area',
+        utilityProvider: 'Torrent Power',
+        consumerNumber: `TP-COMM-BLK${i + 1}`,
+        month: 'December',
         year: 2026,
         block: createdBlocks[i]._id,
-        flat: i === 0 ? createdFlats[0]._id : null,
-        flatNumber: i === 0 ? createdFlats[0].flatNumber : '',
-        resident: i === 0 ? createdResidents[0]._id : null,
-        unitsConsumed: Math.floor(220 + Math.random() * 180),
-        meterReading: `MTR-${1040 + i}`,
-        amount: Math.floor(1800 + Math.random() * 2500),
-        dueDate: new Date('2026-10-15'),
-        description: i === 0 ? `Flat ${createdFlats[0].flatNumber} monthly electricity meter bill` : `Common area lighting & lift electricity bill for ${createdBlocks[i].name}`,
+        unitsConsumed: Math.floor(550 + Math.random() * 250),
+        meterReading: `COMM-${2040 + i}`,
+        amount: Math.floor(4200 + Math.random() * 2000),
+        dueDate: new Date('2026-12-18'),
+        description: `Common area lift, pump & corridor lighting bill for ${createdBlocks[i].name}`,
         status: i % 2 === 0 ? 'paid' : 'pending',
       });
     }

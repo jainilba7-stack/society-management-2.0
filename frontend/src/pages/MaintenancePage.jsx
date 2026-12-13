@@ -9,6 +9,8 @@ import StatusBadge from '../components/StatusBadge';
 export default function MaintenancePage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const canManage = user?.role === 'admin' || user?.role === 'secretary';
+  const [paymentScope, setPaymentScope] = useState(user?.role === 'resident' ? 'mine' : 'all');
   const [bills, setBills] = useState([]);
   const [payments, setPayments] = useState([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -28,9 +30,10 @@ export default function MaintenancePage() {
 
   const loadData = async () => {
     try {
+      const payUrl = paymentScope === 'mine' ? '/maintenance/payments?scope=mine' : '/maintenance/payments';
       const [billsRes, payRes] = await Promise.all([
         api.get('/maintenance/bills'),
-        api.get('/maintenance/payments'),
+        api.get(payUrl),
       ]);
       if (billsRes.success) setBills(billsRes.bills || []);
       if (payRes.success) setPayments(payRes.payments || []);
@@ -41,7 +44,7 @@ export default function MaintenancePage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [paymentScope]);
 
   const handleCreateBill = async (e) => {
     e.preventDefault();
@@ -186,7 +189,29 @@ export default function MaintenancePage() {
 
       {/* Payments Table */}
       <div className="space-y-3">
-        <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-500">Payment Records</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-500">Payment Records</h2>
+          {canManage && (
+            <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1">
+              <button
+                onClick={() => setPaymentScope('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  paymentScope === 'all' ? 'bg-aqua-gradient text-white' : 'text-slate-600'
+                }`}
+              >
+                Society / Block Payments
+              </button>
+              <button
+                onClick={() => setPaymentScope('mine')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  paymentScope === 'mine' ? 'bg-aqua-gradient text-white' : 'text-slate-600'
+                }`}
+              >
+                My Flat Dues
+              </button>
+            </div>
+          )}
+        </div>
         <div className="card-surface overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>

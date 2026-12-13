@@ -43,6 +43,16 @@ const flatSchema = new mongoose.Schema(
       enum: ['paid', 'pending', 'overdue'],
       default: 'paid',
     },
+    utilityProvider: {
+      type: String,
+      enum: ['Torrent Power', 'DGVCL', 'UGVCL', 'MGVCL', 'PGVCL', 'Society Sub-Meter', 'Other'],
+      default: 'Torrent Power',
+    },
+    electricityConsumerNumber: {
+      type: String,
+      trim: true,
+      default: '',
+    },
   },
   { timestamps: true }
 );
