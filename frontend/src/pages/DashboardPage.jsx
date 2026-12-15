@@ -132,6 +132,7 @@ export default function DashboardPage({ user, onUserUpdate }) {
       showNotice(res.message);
       setExpForm({ title: '', category: 'Maintenance', amount: '', vendorName: '' });
       setExpFile(null);
+      e.target.reset();
       loadAll();
     } catch (err) {
       showNotice(err.message, 'error');
@@ -165,6 +166,7 @@ export default function DashboardPage({ user, onUserUpdate }) {
       showNotice(res.message);
       setCompForm({ title: '', description: '', category: 'Other', priority: 'medium' });
       setCompFile(null);
+      e.target.reset();
       loadAll();
     } catch (err) {
       showNotice(err.message, 'error');
