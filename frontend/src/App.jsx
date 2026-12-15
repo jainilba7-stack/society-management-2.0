@@ -50,26 +50,26 @@ export default function App() {
   return (
     <BrowserRouter>
       <div className="min-h-screen bg-slate-50 text-slate-900">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
-          <Link to={user ? '/dashboard' : '/login'} className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-cyan-600 text-white font-black flex items-center justify-center">S</div>
-            <span className="font-extrabold text-lg">SocietyOS</span>
+        <header className="min-h-16 bg-white border-b border-slate-200 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-30">
+          <Link to={user ? '/dashboard' : '/login'} className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-cyan-600 text-white font-black flex items-center justify-center shrink-0">S</div>
+            <span className="font-extrabold text-base sm:text-lg">SocietyOS</span>
             <span className="text-[10px] font-bold bg-cyan-100 text-cyan-800 px-2 py-0.5 rounded-full">2.0</span>
           </Link>
 
           {user && (
-            <nav className="flex items-center gap-2 sm:gap-4 text-xs font-bold">
-              <Link to="/dashboard" className="inline-flex items-center gap-1.5 text-slate-700 hover:text-cyan-700">
-                <LayoutDashboard className="w-4 h-4" /> Dashboard
+            <nav className="flex items-center gap-3 sm:gap-4 text-xs font-bold">
+              <Link to="/dashboard" className="inline-flex items-center gap-1 text-slate-700 hover:text-cyan-700">
+                <LayoutDashboard className="w-3.5 h-3.5" /> <span className="hidden xs:inline sm:inline">Dashboard</span>
               </Link>
-              <Link to="/copilot" className="inline-flex items-center gap-1.5 text-cyan-700 hover:text-cyan-800">
-                <Sparkles className="w-4 h-4" /> AI Copilot
+              <Link to="/copilot" className="inline-flex items-center gap-1 text-cyan-700 hover:text-cyan-800">
+                <Sparkles className="w-3.5 h-3.5" /> AI Copilot
               </Link>
               <span className="hidden md:inline text-slate-400">
                 {user.fullName} ({user.role})
               </span>
               <button onClick={handleLogout} className="inline-flex items-center gap-1 text-rose-600 hover:underline">
-                <LogOut className="w-4 h-4" /> Logout
+                <LogOut className="w-3.5 h-3.5" /> Logout
               </button>
             </nav>
           )}
