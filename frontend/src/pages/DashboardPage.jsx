@@ -1,474 +1,557 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  Building2,
-  Home,
-  Users,
-  IndianRupee,
-  Clock,
-  MessageSquareWarning,
-  Sparkles,
-  RefreshCw,
-  ArrowRight,
-  Megaphone,
-  Loader2,
-} from 'lucide-react';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  PieChart,
-  Pie,
-  Cell,
-  BarChart,
-  Bar,
-} from 'recharts';
-import api, { formatCurrency, formatDate } from '../api/client';
-import { useAuth } from '../context/AuthContext';
-import { useToast } from '../context/ToastContext';
-import StatusBadge from '../components/StatusBadge';
+import { IndianRupee, Wallet, Home, CreditCard, Receipt, Sparkles, Plus, Eye, LogOut, X } from 'lucide-react';
+import axiosClient from '../api/axiosClient';
 
-const PIE_COLORS = ['#00b4d8', '#f59e0b'];
+export default function DashboardPage({ user, onUserUpdate }) {
+  const isAdmin = user?.role === 'admin';
+  const [bills, setBills] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [fundSummary, setFundSummary] = useState({ totalCollected: 0, totalSpent: 0, availableBalance: 0 });
+  const [complaints, setComplaints] = useState([]);
+  const [residents, setResidents] = useState([]);
+  const [notice, setNotice] = useState({ type: '', text: '' });
+  const [previewImg, setPreviewImg] = useState(null);
 
-export default function DashboardPage() {
-  const { user } = useAuth();
-  const { showToast } = useToast();
-  const [loading, setLoading] = useState(true);
-  const [dashboardData, setDashboardData] = useState(null);
-  const [residentData, setResidentData] = useState({ payments: [], electricity: [], complaints: [], announcements: [] });
-  const [personalDues, setPersonalDues] = useState({ maintenance: 0, electricity: 0 });
-  const [insights, setInsights] = useState(null);
-  const [aiLoading, setAiLoading] = useState(false);
+  const [billForm, setBillForm] = useState({ title: '', amount: 2500, lateFee: 100, dueDate: '', targetUserId: 'ALL' });
+  const [expForm, setExpForm] = useState({ title: '', category: 'Maintenance', amount: '', vendorName: '' });
+  const [expFile, setExpFile] = useState(null);
+  const [compForm, setCompForm] = useState({ title: '', description: '', category: 'Other', priority: 'medium' });
+  const [compFile, setCompFile] = useState(null);
+  const [aiClassifying, setAiClassifying] = useState(false);
 
-  const role = user?.role || 'resident';
-
-  const fetchDashboard = async () => {
-    setLoading(true);
-    try {
-      if (role === 'resident') {
-        const [payRes, elecRes, compRes, annRes] = await Promise.all([
-          api.get('/maintenance/payments?scope=mine'),
-          api.get('/electricity/my-bills'),
-          api.get('/complaints'),
-          api.get('/announcements'),
-        ]);
-        setResidentData({
-          payments: payRes.payments || [],
-          electricity: elecRes.bills || [],
-          complaints: compRes.complaints || [],
-          announcements: annRes.announcements || [],
-        });
-      } else {
-        const [res, myPayRes, myElecRes] = await Promise.all([
-          api.get('/reports/stats'),
-          api.get('/maintenance/payments?scope=mine'),
-          api.get('/electricity/my-bills'),
-        ]);
-        if (res.success) setDashboardData(res);
-        const maintPending = (myPayRes.payments || [])
-          .filter((p) => p.status === 'pending')
-          .reduce((s, p) => s + (p.totalPaid || p.amount || 0), 0);
-        const elecPending = (myElecRes.bills || [])
-          .filter((b) => b.status !== 'paid')
-          .reduce((s, b) => s + (b.amount || 0), 0);
-        setPersonalDues({ maintenance: maintPending, electricity: elecPending });
-      }
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setLoading(false);
-    }
+  const showNotice = (text, type = 'success') => {
+    setNotice({ text, type });
+    setTimeout(() => setNotice({ text: '', type: '' }), 4500);
   };
 
-  const generateInsights = async () => {
-    setAiLoading(true);
+  const loadAll = async () => {
     try {
-      const res = await api.post('/ai/insights');
-      if (res.success) setInsights(res.insights);
+      const [bRes, eRes, cRes, meRes] = await Promise.all([
+        axiosClient.get('/bills'),
+        axiosClient.get('/expenses'),
+        axiosClient.get('/complaints'),
+        axiosClient.get('/auth/me'),
+      ]);
+      setBills(bRes.bills || []);
+      setExpenses(eRes.expenses || []);
+      setFundSummary(eRes.fundSummary || { totalCollected: 0, totalSpent: 0, availableBalance: 0 });
+      setComplaints(cRes.complaints || []);
+      if (meRes.residents) setResidents(meRes.residents);
+      if (meRes.user) onUserUpdate(meRes.user);
     } catch (err) {
-      showToast(`AI Insights: ${err.message}`, 'error');
-    } finally {
-      setAiLoading(false);
+      showNotice(err.message, 'error');
     }
   };
 
   useEffect(() => {
-    fetchDashboard();
-  }, [role]);
+    loadAll();
+  }, []);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64 text-slate-500 gap-2">
-        <Loader2 className="w-5 h-5 animate-spin text-[#00b4d8]" />
-        <span className="text-sm font-semibold">Loading dashboard...</span>
-      </div>
-    );
-  }
+  const myPendingDues = bills
+    .filter((b) => (b.resident?._id === user.id || b.resident === user.id) && b.status === 'pending')
+    .reduce((s, b) => s + b.amount + (new Date() > new Date(b.dueDate) ? b.lateFee : 0), 0);
 
-  // Resident Dashboard
-  if (role === 'resident') {
-    const pendingPayments = residentData.payments.filter((p) => p.status === 'pending');
-    const pendingTotal = pendingPayments.reduce((s, p) => s + (p.totalPaid || p.amount || 0), 0);
-    const pendingElec = residentData.electricity.filter((e) => e.status !== 'paid');
-    const pendingElecTotal = pendingElec.reduce((s, e) => s + (e.amount || 0), 0);
-    const openComplaints = residentData.complaints.filter((c) => c.status !== 'Resolved' && c.status !== 'Rejected');
+  const handleVacateFlat = async () => {
+    if (!window.confirm(`Vacate/sell Flat ${user.flatNumber}?`)) return;
+    try {
+      const res = await axiosClient.post('/auth/vacate-flat');
+      showNotice(res.message);
+      onUserUpdate(res.user);
+      loadAll();
+    } catch (err) {
+      showNotice(err.message, 'error');
+    }
+  };
 
-    return (
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-900">Welcome, {user?.fullName}</h1>
-            <p className="text-sm text-slate-500">
-              {user?.blockName || user?.block?.name || 'Society'} • Flat {user?.flatNumber || 'Unassigned'}
-            </p>
-          </div>
-          <div className="flex gap-2.5">
-            <button onClick={generateInsights} disabled={aiLoading} className="btn-aqua">
-              <Sparkles className="w-4 h-4" />
-              {aiLoading ? 'Analyzing...' : 'Generate AI Summary'}
-            </button>
-          </div>
-        </div>
+  const handleCreateBill = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await axiosClient.post('/bills', billForm);
+      showNotice(res.message);
+      setBillForm({ title: '', amount: 2500, lateFee: 100, dueDate: '', targetUserId: 'ALL' });
+      loadAll();
+    } catch (err) {
+      showNotice(err.message, 'error');
+    }
+  };
 
-        {/* AI Insights Card */}
-        {insights && (
-          <div className="rounded-2xl bg-gradient-to-br from-cyan-50 to-white border border-cyan-200 p-6 shadow-sm space-y-3">
-            <div className="flex items-center gap-2 text-[#0077b6] font-extrabold text-sm">
-              <Sparkles className="w-4 h-4" /> SocietyAI Personal Insights
-            </div>
-            <p className="text-sm text-slate-700 leading-relaxed">{insights.summary}</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-              {insights.highlights?.length > 0 && (
-                <div className="bg-white/80 rounded-xl p-4 border border-cyan-100">
-                  <p className="text-xs font-extrabold text-slate-700 mb-2">Key Highlights</p>
-                  <ul className="space-y-1.5 text-xs text-slate-600 list-disc pl-4">
-                    {insights.highlights.map((h, i) => (
-                      <li key={i}>{h}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {insights.recommendations?.length > 0 && (
-                <div className="bg-white/80 rounded-xl p-4 border border-cyan-100">
-                  <p className="text-xs font-extrabold text-slate-700 mb-2">Recommended Actions</p>
-                  <ul className="space-y-1.5 text-xs text-slate-600 list-disc pl-4">
-                    {insights.recommendations.map((r, i) => (
-                      <li key={i}>{r}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+  const handleRazorpay = async (bill) => {
+    try {
+      const orderRes = await axiosClient.post('/bills/create-order', { billId: bill._id });
+      if (typeof window.Razorpay === 'undefined') {
+        return showNotice('Razorpay SDK not loaded. Check internet connection.', 'error');
+      }
+      const rzp = new window.Razorpay({
+        key: orderRes.key,
+        amount: orderRes.order.amount,
+        currency: 'INR',
+        name: 'SocietyOS',
+        description: `${bill.title} (${bill.flatNumber})`,
+        order_id: orderRes.order.id,
+        prefill: { name: user.fullName, email: user.email },
+        theme: { color: '#0891b2' },
+        handler: async (resp) => {
+          try {
+            const vRes = await axiosClient.post('/bills/verify-payment', {
+              billId: bill._id,
+              razorpayOrderId: resp.razorpay_order_id,
+              razorpayPaymentId: resp.razorpay_payment_id,
+              razorpaySignature: resp.razorpay_signature,
+            });
+            showNotice(vRes.message);
+            loadAll();
+          } catch (err) {
+            showNotice(err.message, 'error');
+          }
+        },
+      });
+      rzp.open();
+    } catch (err) {
+      showNotice(err.message, 'error');
+    }
+  };
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          <div className="card-surface p-5 card-hover">
-            <p className="text-xs font-bold text-slate-500">My Flat</p>
-            <p className="text-2xl font-extrabold text-slate-900 mt-1">{user?.flatNumber || 'N/A'}</p>
-            <p className="text-xs text-[#0096c7] font-semibold mt-1">{user?.blockName || user?.block?.name || 'No Block'}</p>
-          </div>
-          <div className="card-surface p-5 card-hover">
-            <p className="text-xs font-bold text-slate-500">Pending Maintenance</p>
-            <p className="text-2xl font-extrabold text-amber-600 mt-1">{formatCurrency(pendingTotal)}</p>
-            <Link to="/maintenance" className="text-xs font-bold text-[#0096c7] hover:underline mt-1 inline-flex items-center gap-1">
-              {pendingPayments.length > 0 ? 'Pay Now' : 'View Bills'} <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-          <div className="card-surface p-5 card-hover">
-            <p className="text-xs font-bold text-slate-500">Pending Electricity</p>
-            <p className="text-2xl font-extrabold text-amber-600 mt-1">{formatCurrency(pendingElecTotal)}</p>
-            <Link to="/electricity" className="text-xs font-bold text-[#0096c7] hover:underline mt-1 inline-flex items-center gap-1">
-              {pendingElec.length > 0 ? 'Pay Light Bill' : 'View Bills'} <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-          <div className="card-surface p-5 card-hover">
-            <p className="text-xs font-bold text-slate-500">Open Complaints</p>
-            <p className="text-2xl font-extrabold text-slate-900 mt-1">{openComplaints.length}</p>
-            <Link to="/complaints" className="text-xs font-bold text-[#0096c7] hover:underline mt-1 inline-flex items-center gap-1">
-              Manage Complaints <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-          <div className="card-surface p-5 card-hover">
-            <p className="text-xs font-bold text-slate-500">Active Notices</p>
-            <p className="text-2xl font-extrabold text-slate-900 mt-1">{residentData.announcements.length}</p>
-            <Link to="/announcements" className="text-xs font-bold text-[#0096c7] hover:underline mt-1 inline-flex items-center gap-1">
-              Read Notices <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-        </div>
+  const handleOfflinePaid = async (billId, method) => {
+    try {
+      const res = await axiosClient.put(`/bills/${billId}/offline-paid`, { method });
+      showNotice(res.message);
+      loadAll();
+    } catch (err) {
+      showNotice(err.message, 'error');
+    }
+  };
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="card-surface p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-extrabold text-slate-900 flex items-center gap-2">
-                <Megaphone className="w-4 h-4 text-[#00b4d8]" /> Latest Announcements
-              </h3>
-              <Link to="/announcements" className="text-xs font-bold text-[#0096c7] hover:underline">
-                View All
-              </Link>
-            </div>
-            <div className="space-y-3">
-              {residentData.announcements.slice(0, 4).map((a) => (
-                <div key={a._id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-bold text-sm text-slate-900">{a.title}</p>
-                    <StatusBadge status={a.priority} />
-                  </div>
-                  <p className="text-xs text-slate-600 mt-1 line-clamp-2">{a.description}</p>
-                </div>
-              ))}
-              {residentData.announcements.length === 0 && (
-                <p className="text-xs text-slate-400 text-center py-6">No announcements available</p>
-              )}
-            </div>
-          </div>
+  const handleAddExpense = async (e) => {
+    e.preventDefault();
+    if (!expFile) return showNotice('Mandatory vendor receipt upload is required!', 'error');
+    try {
+      const fd = new FormData();
+      Object.entries(expForm).forEach(([k, v]) => fd.append(k, v));
+      fd.append('receipt', expFile);
+      const res = await axiosClient.post('/expenses', fd);
+      showNotice(res.message);
+      setExpForm({ title: '', category: 'Maintenance', amount: '', vendorName: '' });
+      setExpFile(null);
+      loadAll();
+    } catch (err) {
+      showNotice(err.message, 'error');
+    }
+  };
 
-          <div className="card-surface p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-extrabold text-slate-900 flex items-center gap-2">
-                <MessageSquareWarning className="w-4 h-4 text-[#00b4d8]" /> My Recent Complaints
-              </h3>
-              <Link to="/complaints" className="text-xs font-bold text-[#0096c7] hover:underline">
-                File / View All
-              </Link>
-            </div>
-            <div className="space-y-3">
-              {residentData.complaints.slice(0, 4).map((c) => (
-                <div key={c._id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-bold text-sm text-slate-900">{c.title}</p>
-                    <p className="text-xs text-slate-500 mt-0.5">{c.category} • {formatDate(c.createdAt)}</p>
-                  </div>
-                  <StatusBadge status={c.status} />
-                </div>
-              ))}
-              {residentData.complaints.length === 0 && (
-                <p className="text-xs text-slate-400 text-center py-6">No complaints filed yet</p>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const handleAIClassify = async () => {
+    if (!compForm.title && !compForm.description) return showNotice('Enter complaint title/description first', 'error');
+    setAiClassifying(true);
+    try {
+      const res = await axiosClient.post('/ai/analyze-complaint', {
+        title: compForm.title,
+        description: compForm.description,
+      });
+      setCompForm((prev) => ({ ...prev, category: res.category, priority: res.priority }));
+      showNotice(`AI classified as ${res.category} (${res.priority})`);
+    } catch (err) {
+      showNotice(err.message, 'error');
+    } finally {
+      setAiClassifying(false);
+    }
+  };
 
-  // Admin & Secretary Dashboard
-  const stats = dashboardData?.stats || {};
-  const charts = dashboardData?.charts || {};
-  const pieData = [
-    { name: 'Paid', value: charts.paidVsPending?.paid || 0 },
-    { name: 'Pending', value: charts.paidVsPending?.pending || 0 },
-  ];
+  const handleAddComplaint = async (e) => {
+    e.preventDefault();
+    try {
+      const fd = new FormData();
+      Object.entries(compForm).forEach(([k, v]) => fd.append(k, v));
+      if (compFile) fd.append('image', compFile);
+      const res = await axiosClient.post('/complaints', fd);
+      showNotice(res.message);
+      setCompForm({ title: '', description: '', category: 'Other', priority: 'medium' });
+      setCompFile(null);
+      loadAll();
+    } catch (err) {
+      showNotice(err.message, 'error');
+    }
+  };
 
-  const kpiCards = [
-    { label: 'Total Blocks', value: stats.totalBlocks ?? 0, icon: Building2, color: 'text-cyan-600 bg-cyan-50' },
-    { label: 'Total Flats', value: stats.totalFlats ?? 0, icon: Home, color: 'text-sky-600 bg-sky-50' },
-    { label: 'Residents', value: stats.totalResidents ?? 0, icon: Users, color: 'text-indigo-600 bg-indigo-50' },
-    { label: 'Collected', value: formatCurrency(stats.totalCollected), icon: IndianRupee, color: 'text-emerald-600 bg-emerald-50' },
-    { label: 'Pending Dues', value: formatCurrency(stats.totalPending), icon: Clock, color: 'text-amber-600 bg-amber-50' },
-    { label: 'Complaints', value: stats.totalComplaints ?? 0, icon: MessageSquareWarning, color: 'text-rose-600 bg-rose-50' },
-  ];
+  const handleUpdateComplaint = async (c, status) => {
+    const resolutionNote = window.prompt('Enter resolution note:', c.resolutionNote || '');
+    if (resolutionNote === null) return;
+    try {
+      const res = await axiosClient.put(`/complaints/${c._id}`, { status, resolutionNote });
+      showNotice(res.message);
+      loadAll();
+    } catch (err) {
+      showNotice(err.message, 'error');
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900">
-            {role === 'admin' ? 'Main Secretary Dashboard' : `${user?.blockName || user?.block?.name || 'Block'} Secretary Dashboard`}
-          </h1>
-          <p className="text-sm text-slate-500">Real-time society operations, collections &amp; AI insights</p>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <button onClick={fetchDashboard} className="btn-aqua-outline">
-            <RefreshCw className="w-4 h-4" /> Refresh
-          </button>
-          <button onClick={generateInsights} disabled={aiLoading} className="btn-aqua">
-            <Sparkles className="w-4 h-4" />
-            {aiLoading ? 'Analyzing...' : 'AI Executive Insights'}
-          </button>
-        </div>
-      </div>
-
-      {insights && (
-        <div className="rounded-2xl bg-gradient-to-br from-cyan-50 to-white border border-cyan-200 p-6 shadow-sm space-y-3">
-          <div className="flex items-center gap-2 text-[#0077b6] font-extrabold text-sm">
-            <Sparkles className="w-4 h-4" /> Gemini SocietyAI Operational Briefing
-          </div>
-          <p className="text-sm text-slate-700 leading-relaxed">{insights.summary}</p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-            {insights.highlights?.length > 0 && (
-              <div className="bg-white/90 rounded-xl p-4 border border-cyan-100">
-                <p className="text-xs font-extrabold text-slate-800 mb-2">Key Highlights</p>
-                <ul className="space-y-1.5 text-xs text-slate-600 list-disc pl-4">
-                  {insights.highlights.map((h, i) => (
-                    <li key={i}>{h}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {insights.recommendations?.length > 0 && (
-              <div className="bg-white/90 rounded-xl p-4 border border-cyan-100">
-                <p className="text-xs font-extrabold text-slate-800 mb-2">Recommended Actions</p>
-                <ul className="space-y-1.5 text-xs text-slate-600 list-disc pl-4">
-                  {insights.recommendations.map((r, i) => (
-                    <li key={i}>{r}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
+    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+      {notice.text && (
+        <div
+          className={`p-3.5 rounded-xl text-xs font-bold border ${
+            notice.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-700'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+          }`}
+        >
+          {notice.text}
         </div>
       )}
 
-      {user?.flatNumber && (
-        <div className="card-surface p-4 bg-gradient-to-r from-cyan-50/80 to-white border-cyan-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* 4 Live Fund & Flat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>Total Maintenance Collected</span>
+            <IndianRupee className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-emerald-700 mt-2">
+            ₹{fundSummary.totalCollected.toLocaleString('en-IN')}
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>Total Society Expenses</span>
+            <Receipt className="w-4 h-4 text-rose-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-rose-600 mt-2">
+            ₹{fundSummary.totalSpent.toLocaleString('en-IN')}
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+            <span>Available Reserve Balance</span>
+            <Wallet className="w-4 h-4 text-cyan-600" />
+          </div>
+          <p className="text-2xl font-extrabold text-cyan-700 mt-2">
+            ₹{fundSummary.availableBalance.toLocaleString('en-IN')}
+          </p>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
           <div>
-            <p className="text-xs font-extrabold text-[#0077b6] uppercase tracking-wider">
-              My Personal Flat Bills ({user.flatNumber})
-            </p>
-            <p className="text-sm text-slate-700 mt-0.5">
-              Pending Maintenance: <span className="font-extrabold text-slate-900">{formatCurrency(personalDues.maintenance)}</span>
-              {' • '}
-              Pending Electricity: <span className="font-extrabold text-slate-900">{formatCurrency(personalDues.electricity)}</span>
+            <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+              <span>My Flat Status</span>
+              <Home className="w-4 h-4 text-indigo-600" />
+            </div>
+            <p className="text-lg font-extrabold text-slate-900 mt-1">
+              {user.flatNumber ? `${user.blockName} • ${user.flatNumber}` : 'Vacant / No Flat'}
             </p>
           </div>
-          <div className="flex gap-2">
-            <Link to="/maintenance" className="btn-aqua-outline text-xs py-2 px-3">Pay Maintenance</Link>
-            <Link to="/electricity" className="btn-aqua text-xs py-2 px-3">Pay Light Bill</Link>
+          {user.flatNumber && (
+            <button
+              onClick={handleVacateFlat}
+              disabled={myPendingDues > 0}
+              className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              {myPendingDues > 0 ? `Clear ₹${myPendingDues} Dues to Vacate` : 'Vacate / Sell Flat'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Maintenance Bills Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <h2 className="text-lg font-extrabold text-slate-900">Maintenance Bills</h2>
+          {isAdmin && (
+            <form onSubmit={handleCreateBill} className="flex flex-wrap gap-2 items-center">
+              <input
+                type="text"
+                required
+                placeholder="Bill Title (e.g. Jan Maint)"
+                value={billForm.title}
+                onChange={(e) => setBillForm({ ...billForm, title: e.target.value })}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+              />
+              <input
+                type="number"
+                required
+                placeholder="Amount"
+                value={billForm.amount}
+                onChange={(e) => setBillForm({ ...billForm, amount: e.target.value })}
+                className="w-24 rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+              />
+              <input
+                type="date"
+                required
+                value={billForm.dueDate}
+                onChange={(e) => setBillForm({ ...billForm, dueDate: e.target.value })}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+              />
+              <select
+                value={billForm.targetUserId}
+                onChange={(e) => setBillForm({ ...billForm, targetUserId: e.target.value })}
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+              >
+                <option value="ALL">All Flat Owners</option>
+                {residents.map((r) => (
+                  <option key={r._id} value={r._id}>
+                    {r.flatNumber} ({r.fullName})
+                  </option>
+                ))}
+              </select>
+              <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 text-white px-3 py-1.5 text-xs font-bold">
+                <Plus className="w-3.5 h-3.5" /> Issue Bill
+              </button>
+            </form>
+          )}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 text-xs font-bold text-slate-500 uppercase bg-slate-50">
+                <th className="py-2.5 px-3">Title</th>
+                <th className="py-2.5 px-3">Flat</th>
+                <th className="py-2.5 px-3">Amount</th>
+                <th className="py-2.5 px-3">Due Date</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {bills.map((b) => {
+                const isLate = b.status === 'pending' && new Date() > new Date(b.dueDate);
+                const isMyBill = b.resident?._id === user.id || b.resident === user.id;
+                return (
+                  <tr key={b._id} className="hover:bg-slate-50">
+                    <td className="py-3 px-3 font-bold text-slate-900">
+                      {b.title}
+                      {b.resident?.fullName && <p className="text-[11px] font-normal text-slate-500">{b.resident.fullName}</p>}
+                    </td>
+                    <td className="py-3 px-3 font-semibold">{b.blockName} • {b.flatNumber}</td>
+                    <td className="py-3 px-3 font-extrabold">
+                      ₹{b.status === 'paid' ? b.totalPaid : b.amount}
+                      {isLate && (
+                        <span className="ml-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
+                          Overdue +₹{b.lateFee}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-xs text-slate-600">{new Date(b.dueDate).toLocaleDateString()}</td>
+                    <td className="py-3 px-3">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold capitalize ${
+                          b.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {b.status}
+                      </span>
+                      {b.transactionId && <p className="text-[10px] font-mono text-slate-400 mt-0.5">{b.transactionId}</p>}
+                    </td>
+                    <td className="py-3 px-3 text-right space-x-1.5">
+                      {b.status === 'pending' && isMyBill && (
+                        <button
+                          onClick={() => handleRazorpay(b)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white px-2.5 py-1.5 text-xs font-bold"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" /> Pay via Razorpay
+                        </button>
+                      )}
+                      {b.status === 'pending' && isAdmin && (
+                        <button
+                          onClick={() => handleOfflinePaid(b._id, 'cash')}
+                          className="inline-flex items-center rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          Mark Cash/UPI Paid
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Transparent Society Expense Ledger + Complaints */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">Transparent Society Expense Ledger</h2>
+            <p className="text-xs text-slate-500">Every rupee spent requires mandatory vendor bill proof</p>
+          </div>
+
+          {isAdmin && (
+            <form onSubmit={handleAddExpense} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Expense Title"
+                  value={expForm.title}
+                  onChange={(e) => setExpForm({ ...expForm, title: e.target.value })}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                />
+                <input
+                  type="number"
+                  required
+                  placeholder="Amount (₹)"
+                  value={expForm.amount}
+                  onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={expForm.category}
+                  onChange={(e) => setExpForm({ ...expForm, category: e.target.value })}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                >
+                  {['Security', 'Maintenance', 'Utilities', 'Cleaning', 'Event', 'Other'].map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  placeholder="Vendor Name"
+                  value={expForm.vendorName}
+                  onChange={(e) => setExpForm({ ...expForm, vendorName: e.target.value })}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <input type="file" required accept="image/*,.pdf" onChange={(e) => setExpFile(e.target.files?.[0] || null)} className="text-xs" />
+                <button type="submit" className="rounded-lg bg-cyan-600 text-white px-3 py-1.5 text-xs font-bold shrink-0">
+                  Log Expense
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="space-y-2.5 max-h-80 overflow-y-auto">
+            {expenses.map((ex) => (
+              <div key={ex._id} className="p-3.5 rounded-xl border border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-bold text-sm text-slate-900">{ex.title}</p>
+                  <p className="text-xs text-slate-500">
+                    {ex.category} • {ex.vendorName || 'Vendor'} • {new Date(ex.expenseDate).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="font-extrabold text-rose-600 text-sm">₹{ex.amount.toLocaleString('en-IN')}</p>
+                  <button
+                    onClick={() => setPreviewImg({ url: ex.receiptImageUrl, title: ex.title })}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-700 hover:underline mt-0.5"
+                  >
+                    <Eye className="w-3 h-3" /> View Vendor Bill
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Complaints Section */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <h2 className="text-lg font-extrabold text-slate-900">Complaints Desk</h2>
+
+          <form onSubmit={handleAddComplaint} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <input
+              type="text"
+              required
+              placeholder="Complaint Title"
+              value={compForm.title}
+              onChange={(e) => setCompForm({ ...compForm, title: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs bg-white"
+            />
+            <textarea
+              rows={2}
+              required
+              placeholder="Describe the issue..."
+              value={compForm.description}
+              onChange={(e) => setCompForm({ ...compForm, description: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs bg-white"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={aiClassifying}
+                onClick={handleAIClassify}
+                className="inline-flex items-center gap-1 rounded-lg border border-cyan-300 bg-cyan-50 px-2.5 py-1.5 text-xs font-bold text-cyan-800"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> {aiClassifying ? 'Classifying...' : 'AI Auto-Classify'}
+              </button>
+              <select
+                value={compForm.category}
+                onChange={(e) => setCompForm({ ...compForm, category: e.target.value })}
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white"
+              >
+                {['Water', 'Electricity', 'Cleaning', 'Security', 'Lift', 'Other'].map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              <select
+                value={compForm.priority}
+                onChange={(e) => setCompForm({ ...compForm, priority: e.target.value })}
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs bg-white"
+              >
+                {['low', 'medium', 'high', 'urgent'].map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+              <input type="file" accept="image/*" onChange={(e) => setCompFile(e.target.files?.[0] || null)} className="text-[11px] flex-1" />
+              <button type="submit" className="rounded-lg bg-cyan-600 text-white px-3 py-1.5 text-xs font-bold">
+                Submit
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-2.5 max-h-80 overflow-y-auto">
+            {complaints.map((c) => (
+              <div key={c._id} className="p-3.5 rounded-xl border border-slate-100 bg-slate-50/70 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-sm text-slate-900">{c.title}</p>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800">{c.status}</span>
+                </div>
+                <p className="text-xs text-slate-600">{c.description}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span>{c.blockName} • {c.flatNumber} • {c.category} ({c.priority})</span>
+                  <div className="flex items-center gap-2">
+                    {c.imageUrl && (
+                      <button onClick={() => setPreviewImg({ url: c.imageUrl, title: c.title })} className="text-cyan-700 font-bold hover:underline">
+                        Photo
+                      </button>
+                    )}
+                    {isAdmin && (
+                      <select
+                        value={c.status}
+                        onChange={(e) => handleUpdateComplaint(c, e.target.value)}
+                        className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-bold"
+                      >
+                        <option value="Pending">Pending</option>
+                        <option value="In Progress">In Progress</option>
+                        <option value="Resolved">Resolved</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
+                {c.resolutionNote && (
+                  <p className="text-xs bg-white p-2 rounded-lg border border-slate-200 text-slate-700">
+                    <strong>Note:</strong> {c.resolutionNote}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {previewImg && (
+        <div onClick={() => setPreviewImg(null)} className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl max-w-lg w-full p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-sm">{previewImg.title}</h3>
+              <button onClick={() => setPreviewImg(null)} className="p-1 text-slate-400 hover:text-slate-700"><X className="w-4 h-4" /></button>
+            </div>
+            <img src={previewImg.url} alt={previewImg.title} className="w-full max-h-[70vh] object-contain rounded-xl" />
           </div>
         </div>
       )}
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        {kpiCards.map((k) => {
-          const Icon = k.icon;
-          return (
-            <div key={k.label} className="card-surface p-4 card-hover">
-              <div className={`w-9 h-9 rounded-xl flex items-center justify-center mb-3 ${k.color}`}>
-                <Icon className="w-4 h-4" />
-              </div>
-              <p className="text-xs font-bold text-slate-500">{k.label}</p>
-              <p className="text-xl font-extrabold text-slate-900 mt-0.5 truncate">{k.value}</p>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="card-surface p-6">
-          <h3 className="font-extrabold text-slate-900 mb-4 text-sm">Monthly Collection Trend</h3>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={charts.monthlyCollection || []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Area type="monotone" dataKey="collected" stroke="#00b4d8" fill="#cffafe" strokeWidth={2.5} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="card-surface p-6">
-          <h3 className="font-extrabold text-slate-900 mb-4 text-sm">Paid vs Pending Bills</h3>
-          <div className="h-64 flex items-center justify-center">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={85} paddingAngle={4}>
-                  {pieData.map((_, idx) => (
-                    <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="card-surface p-6">
-          <h3 className="font-extrabold text-slate-900 mb-4 text-sm">Block-wise Collection</h3>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={charts.blockWiseCollection || []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="blockName" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="amount" fill="#00b4d8" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="card-surface p-6">
-          <h3 className="font-extrabold text-slate-900 mb-4 text-sm">Complaints by Category</h3>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={charts.complaintsByCategory || []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                <XAxis dataKey="category" tick={{ fontSize: 11 }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="count" fill="#0077b6" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="card-surface p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-extrabold text-slate-900 text-sm">Recent Maintenance Payments</h3>
-            <Link to="/maintenance" className="text-xs font-bold text-[#0096c7] hover:underline">
-              View All
-            </Link>
-          </div>
-          <div className="space-y-2.5">
-            {(dashboardData?.recentPayments || []).map((p) => (
-              <div key={p._id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-                <div>
-                  <p className="font-bold text-slate-900">{p.resident?.fullName || 'Resident'}</p>
-                  <p className="text-slate-500">{p.block?.name} • Flat {p.flat?.flatNumber}</p>
-                </div>
-                <div className="text-right flex items-center gap-2.5">
-                  <span className="font-extrabold text-slate-900">{formatCurrency(p.totalPaid)}</span>
-                  <StatusBadge status={p.status} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="card-surface p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-extrabold text-slate-900 text-sm">Recent Complaints</h3>
-            <Link to="/complaints" className="text-xs font-bold text-[#0096c7] hover:underline">
-              View All
-            </Link>
-          </div>
-          <div className="space-y-2.5">
-            {(dashboardData?.recentComplaints || []).map((c) => (
-              <div key={c._id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-                <div>
-                  <p className="font-bold text-slate-900">{c.title}</p>
-                  <p className="text-slate-500">{c.block?.name} • Flat {c.flatNumber} • {c.category}</p>
-                </div>
-                <StatusBadge status={c.status} />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

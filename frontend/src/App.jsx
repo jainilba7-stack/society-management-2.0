@@ -1,100 +1,96 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, useAuth } from './context/AuthContext';
-import { ToastProvider } from './context/ToastContext';
-import DashboardLayout from './components/DashboardLayout';
-import LandingPage from './pages/LandingPage';
+import '../index.css';
+import { StrictMode, useState, useEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
+import { Sparkles, LayoutDashboard, LogOut } from 'lucide-react';
+import axiosClient from './api/axiosClient';
 import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
-import AIAssistantPage from './pages/AIAssistantPage';
-import BlocksPage from './pages/BlocksPage';
-import FlatsPage from './pages/FlatsPage';
-import ResidentsPage from './pages/ResidentsPage';
-import MaintenancePage from './pages/MaintenancePage';
-import ElectricityPage from './pages/ElectricityPage';
-import ComplaintsPage from './pages/ComplaintsPage';
-import AnnouncementsPage from './pages/AnnouncementsPage';
-import ReportsPage from './pages/ReportsPage';
-import ActivityLogsPage from './pages/ActivityLogsPage';
-import ProfilePage from './pages/ProfilePage';
-
-function ProtectedRoute({ children, roles }) {
-  const { isAuthenticated, loading, user } = useAuth();
-  if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Loading...</div>;
-  }
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
-  if (roles && !roles.includes(user?.role)) {
-    return <Navigate to="/dashboard" replace />;
-  }
-  return children;
-}
+import AiCopilotPage from './pages/AiCopilotPage';
 
 export default function App() {
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('society_user'));
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    if (localStorage.getItem('society_token')) {
+      axiosClient
+        .get('/auth/me')
+        .then((res) => {
+          if (res.user) {
+            localStorage.setItem('society_user', JSON.stringify(res.user));
+            setUser(res.user);
+          }
+        })
+        .catch(() => {
+          localStorage.removeItem('society_token');
+          localStorage.removeItem('society_user');
+          setUser(null);
+        });
+    }
+  }, []);
+
+  const handleAuth = (token, nextUser) => {
+    localStorage.setItem('society_token', token);
+    localStorage.setItem('society_user', JSON.stringify(nextUser));
+    setUser(nextUser);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('society_token');
+    localStorage.removeItem('society_user');
+    setUser(null);
+  };
+
   return (
-    <ToastProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
+    <BrowserRouter>
+      <div className="min-h-screen bg-slate-50 text-slate-900">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
+          <Link to={user ? '/dashboard' : '/login'} className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-cyan-600 text-white font-black flex items-center justify-center">S</div>
+            <span className="font-extrabold text-lg">SocietyOS</span>
+            <span className="text-[10px] font-bold bg-cyan-100 text-cyan-800 px-2 py-0.5 rounded-full">2.0</span>
+          </Link>
 
-            <Route
-              element={
-                <ProtectedRoute>
-                  <DashboardLayout />
-                </ProtectedRoute>
-              }
-            >
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/ai-assistant" element={<AIAssistantPage />} />
-              <Route
-                path="/blocks"
-                element={
-                  <ProtectedRoute roles={['admin', 'secretary']}>
-                    <BlocksPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route path="/flats" element={<FlatsPage />} />
-              <Route
-                path="/residents"
-                element={
-                  <ProtectedRoute roles={['admin', 'secretary']}>
-                    <ResidentsPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route path="/maintenance" element={<MaintenancePage />} />
-              <Route path="/electricity" element={<ElectricityPage />} />
-              <Route path="/complaints" element={<ComplaintsPage />} />
-              <Route path="/announcements" element={<AnnouncementsPage />} />
-              <Route
-                path="/reports"
-                element={
-                  <ProtectedRoute roles={['admin', 'secretary']}>
-                    <ReportsPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/activity-logs"
-                element={
-                  <ProtectedRoute roles={['admin']}>
-                    <ActivityLogsPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route path="/profile" element={<ProfilePage />} />
-            </Route>
+          {user && (
+            <nav className="flex items-center gap-2 sm:gap-4 text-xs font-bold">
+              <Link to="/dashboard" className="inline-flex items-center gap-1.5 text-slate-700 hover:text-cyan-700">
+                <LayoutDashboard className="w-4 h-4" /> Dashboard
+              </Link>
+              <Link to="/copilot" className="inline-flex items-center gap-1.5 text-cyan-700 hover:text-cyan-800">
+                <Sparkles className="w-4 h-4" /> AI Copilot
+              </Link>
+              <span className="hidden md:inline text-slate-400">
+                {user.fullName} ({user.role})
+              </span>
+              <button onClick={handleLogout} className="inline-flex items-center gap-1 text-rose-600 hover:underline">
+                <LogOut className="w-4 h-4" /> Logout
+              </button>
+            </nav>
+          )}
+        </header>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </AuthProvider>
-    </ToastProvider>
+        <Routes>
+          <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <LoginPage onAuth={handleAuth} />} />
+          <Route
+            path="/dashboard"
+            element={user ? <DashboardPage user={user} onUserUpdate={(u) => setUser(u)} /> : <Navigate to="/login" replace />}
+          />
+          <Route path="/copilot" element={user ? <AiCopilotPage /> : <Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to={user ? '/dashboard' : '/login'} replace />} />
+        </Routes>
+      </div>
+    </BrowserRouter>
   );
 }
+
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <App />
+  </StrictMode>
+);
