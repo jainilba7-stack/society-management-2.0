@@ -2,11 +2,9 @@ import multer from 'multer';
 import path from 'path';
 
 const fileFilter = (req, file, cb) => {
-  const allowed = /jpeg|jpg|png|webp|pdf/;
-  const validExt = allowed.test(path.extname(file.originalname).toLowerCase());
-  const validMime = allowed.test(file.mimetype);
-  if (validExt && validMime) return cb(null, true);
-  cb(new Error('Only jpg, jpeg, png, webp, or pdf files are allowed'));
+  const allowedExt = /\.(jpeg|jpg|png|webp|pdf|txt|md|csv)$/i;
+  if (allowedExt.test(path.extname(file.originalname))) return cb(null, true);
+  cb(new Error('Allowed files: jpg, jpeg, png, webp, pdf, txt, md, csv'));
 };
 
 export const upload = multer({

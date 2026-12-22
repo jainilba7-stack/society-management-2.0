@@ -17,6 +17,12 @@ import {
   updateComplaintStatus,
   chatWithAI,
   analyzeComplaint,
+  ingestRagDocument,
+  ingestRagUrl,
+  listRagDocuments,
+  deleteRagDocument,
+  auditExpenseWithAI,
+  evalRagPipeline,
 } from '../controllers/operationsController.js';
 
 const router = express.Router();
@@ -43,8 +49,14 @@ router.post('/complaints', protect, upload.single('image'), createComplaint);
 router.get('/complaints', protect, getComplaints);
 router.put('/complaints/:id', protect, authorize('admin'), updateComplaintStatus);
 
-// Gemini AI Copilot & Classifier
+// Hybrid RAG AI Copilot, PDF Knowledge Base, Anti-Scam Auditor & Eval
 router.post('/ai/chat', protect, chatWithAI);
 router.post('/ai/analyze-complaint', protect, analyzeComplaint);
+router.post('/ai/ingest', protect, authorize('admin'), upload.single('file'), ingestRagDocument);
+router.post('/ai/ingest-url', protect, authorize('admin'), ingestRagUrl);
+router.get('/ai/documents', protect, listRagDocuments);
+router.delete('/ai/documents/:sourceFile', protect, authorize('admin'), deleteRagDocument);
+router.post('/ai/audit-expense', protect, authorize('admin'), auditExpenseWithAI);
+router.get('/ai/eval', protect, authorize('admin'), evalRagPipeline);
 
 export default router;

@@ -1,15 +1,17 @@
 {
   "name": "react-society-management",
   "version": "2.0.0",
-  "description": "SocietyOS 2.0 - React.js, Node.js, Express 5, MongoDB & Gemini AI",
+  "description": "SocietyOS 2.0 - React.js, Node.js, Express 5, MongoDB, Python LangChain Hybrid RAG & Gemini AI",
   "scripts": {
-    "install:all": "npm install --prefix backend && npm install --prefix frontend",
+    "install:all": "npm install --prefix backend && npm install --prefix frontend && pip install -r ai-service/requirements.txt",
     "postinstall": "npm install --prefix backend",
     "build": "npm install --prefix backend",
     "build:frontend": "npm run build --prefix frontend",
     "dev:backend": "npm run dev --prefix backend",
     "dev:frontend": "npm run dev --prefix frontend",
+    "dev:ai": "python -m uvicorn main:app --app-dir ai-service --host 0.0.0.0 --port 8000 --reload",
     "start": "npm start --prefix backend",
-    "seed": "npm run seed --prefix backend"
+    "seed": "npm run seed --prefix backend",
+    "seed:docs": "python ai-service/seed_docs.py"
   }
 }
