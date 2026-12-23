@@ -23,7 +23,8 @@ class IntentRoute(BaseModel):
 
 
 class ChatAnswer(BaseModel):
-    answer: str = Field(description="Clear, concise answer in INR (₹) grounded strictly in context")
+    answer: str = Field(description="Clear, concise answer in INR (₹) in the EXACT same language/style as the user's question (English, Gujarati, Gujlish, Hindi, Hinglish, etc.)")
+    detectedLanguage: str = Field(default="en-IN", description="BCP-47 voice code matching user language: 'en-IN', 'gu-IN', or 'hi-IN'")
     confidence: Literal["high", "medium", "low"] = Field(description="Confidence based on retrieved context")
     usedSources: list[str] = Field(default_factory=list, description="Exact sourceFile names cited")
 
@@ -110,21 +111,22 @@ class SocietyLangChainService:
             f"[Source: {c['sourceFile']} | Page {c['page']} | Score {c.get('score', 0)}]\n{c['text']}" for c in chunks
         ) or "No society documents indexed yet."
 
-        # CampusX Sec 4: RunnableBranch routes prompt style by intent (word-safe routing)
+        # CampusX Sec 4: RunnableBranch routes prompt style by intent (multilingual word-safe routing)
         intent_branch = RunnableBranch(
-            (lambda q: any(w in q.lower().split() for w in ("₹", "rs", "rupee", "rupees", "bill", "bills", "due", "dues", "reserve", "expense", "expenses", "balance", "paid", "spend", "spending", "audit", "cap")), RunnableLambda(lambda _: "FINANCE AUDIT MODE: Focus on exact INR numbers from LIVE LEDGER & contract rules.")),
-            (lambda q: any(w in q.lower().split() for w in ("complaint", "complaints", "lift", "water", "electric", "electricity", "stuck", "leak", "sla", "broken")), RunnableLambda(lambda _: "COMPLAINT SLA MODE: Mention category SLA, rescue/safety steps, and open tickets.")),
+            (lambda q: any(w in q.lower().split() for w in ("₹", "rs", "rupee", "rupees", "bill", "bills", "due", "dues", "reserve", "expense", "expenses", "balance", "paid", "spend", "spending", "audit", "cap", "ketlu", "kitna", "kharch", "baki", "paise", "rupia", "rupiya")), RunnableLambda(lambda _: "FINANCE AUDIT MODE: Focus on exact INR numbers from LIVE LEDGER & contract rules.")),
+            (lambda q: any(w in q.lower().split() for w in ("complaint", "complaints", "lift", "water", "electric", "electricity", "stuck", "leak", "sla", "broken", "pani", "bijli", "farayad", "shikayat")), RunnableLambda(lambda _: "COMPLAINT SLA MODE: Mention category SLA, rescue/safety steps, and open tickets.")),
             RunnableLambda(lambda _: "POLICY RAG MODE: Answer precisely from official society documents & chat history."),
         )
         mode_hint = intent_branch.invoke(message)
 
-        # CampusX Sec 2: ChatPromptTemplate + MessagesPlaceholder (Multi-Turn Memory!)
+        # CampusX Sec 2: ChatPromptTemplate + MessagesPlaceholder (Multi-Turn Memory + Multilingual!)
         prompt = ChatPromptTemplate.from_messages([
             (
                 "system",
-                "You are SocietyAI, a concise, accurate residential society copilot using INR (₹).\n"
+                "You are SocietyAI, a warm, concise residential society copilot using INR (₹).\n"
                 "{mode_hint}\n"
-                "Rules: Ground answers ONLY in LIVE LEDGER and SOCIETY DOCUMENTS. Never invent rules; if missing, say 'Not found in the official society documents.'\n"
+                "Language Rule: Automatically detect the user's exact language and script (English, Gujarati script, Roman Gujlish like 'ketlu che balance', Hindi script, Roman Hinglish). Reply STRICTLY in that exact same language and script style, naturally and concisely for voice playback. Set detectedLanguage to 'gu-IN', 'hi-IN', or 'en-IN'.\n"
+                "Rules: Ground answers ONLY in LIVE LEDGER and SOCIETY DOCUMENTS. Never invent rules; if missing, politely state in the user's language that it is not found in the official society documents.\n"
                 "User: {user_name} (Role: {user_role})\n"
                 "LIVE LEDGER: {live_ledger}\n"
                 "SOCIETY DOCUMENTS:\n{doc_context}\n"
@@ -145,12 +147,12 @@ class SocietyLangChainService:
                 "history": _to_messages(history),
                 "question": message,
             })
-            reply, confidence, used = parsed.answer, parsed.confidence, set(parsed.usedSources)
+            reply, detected_lang, confidence, used = parsed.answer, parsed.detectedLanguage or "en-IN", parsed.confidence, set(parsed.usedSources)
         except Exception as exc:
             fund = live_ledger["fundSummary"]
             snips = "\n".join(f"• [{c['sourceFile']} p.{c['page']}]: {c['text'][:160].replace(chr(10), ' ')}..." for c in chunks[:2])
             reply = f"Gemini is temporarily busy ({type(exc).__name__}), live retrieval summary:\n• Reserve: ₹{fund['availableReserveINR']} (Collected: ₹{fund['collectedINR']}, Spent: ₹{fund['spentINR']})\n{snips}"
-            confidence, used = "low", set()
+            detected_lang, confidence, used = "en-IN", "low", set()
 
         citations = [
             {
@@ -162,7 +164,7 @@ class SocietyLangChainService:
             for c in chunks
             if (not used or c["sourceFile"] in used) and float(c.get("score", 0)) >= 0.25
         ]
-        return {"reply": reply, "confidence": confidence, "citations": citations, "retrievalMethod": retrieval_method, "routeMode": mode_hint.split(":")[0]}
+        return {"reply": reply, "detectedLanguage": detected_lang, "confidence": confidence, "citations": citations, "retrievalMethod": retrieval_method, "routeMode": mode_hint.split(":")[0]}
 
     def analyze_complaint(self, title: str, description: str, block_name: str = "", user_role: str = "resident") -> dict[str, Any]:
         chunks, _ = self.store.retrieve(query=f"{title} {description}", user_role=user_role, top_k=2)

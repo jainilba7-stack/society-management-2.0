@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
-import { Sparkles, Send, Bot, User, FileText, Upload, Trash2, BarChart3, Globe } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Sparkles, Send, Bot, User, FileText, Upload, Trash2, BarChart3, Globe, Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 
 const PROMPTS = [
   'What is our current available society reserve balance?',
+  'Ketlu che balance aapdi society nu?',
   'What are the late fee and renovation working hour rules?',
-  'Is our Lift AMC expense within the approved vendor contract cap?',
 ];
 
 export default function AiCopilotPage() {
@@ -28,6 +28,43 @@ export default function AiCopilotPage() {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speakerOn, setSpeakerOn] = useState(true);
+  const [voiceLang, setVoiceLang] = useState('en-IN');
+  const recRef = useRef(null);
+
+  const speak = (text, lang = voiceLang) => {
+    if (!('speechSynthesis' in window) || !text) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text.replace(/[#*_]/g, ''));
+    utter.lang = lang || 'en-IN';
+    utter.rate = 0.98;
+    window.speechSynthesis.speak(utter);
+  };
+
+  const toggleMic = () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return setStatusMsg('Voice input works in Chrome or Edge browser.');
+    if (listening) {
+      recRef.current?.stop();
+      return setListening(false);
+    }
+    const rec = new SR();
+    rec.lang = voiceLang;
+    rec.interimResults = false;
+    rec.onstart = () => setListening(true);
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    rec.onresult = (e) => {
+      const transcript = e.results?.[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        setInput(transcript);
+        sendMessage(transcript);
+      }
+    };
+    recRef.current = rec;
+    rec.start();
+  };
 
   const [docs, setDocs] = useState([]);
   const [file, setFile] = useState(null);
@@ -63,6 +100,7 @@ export default function AiCopilotPage() {
     setLoading(true);
     try {
       const res = await axiosClient.post('/ai/chat', { message: text, history });
+      const lang = res.detectedLanguage || voiceLang;
       setMessages((prev) => [
         ...prev,
         {
@@ -71,8 +109,10 @@ export default function AiCopilotPage() {
           citations: res.citations || [],
           confidence: res.confidence,
           routeMode: res.routeMode,
+          lang,
         },
       ]);
+      if (speakerOn) speak(res.reply, lang);
     } catch (err) {
       setMessages((prev) => [...prev, { role: 'assistant', content: `Error: ${err.message}`, citations: [] }]);
     } finally {
@@ -143,15 +183,38 @@ export default function AiCopilotPage() {
     <div className="max-w-7xl mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-3 gap-5">
       {/* Left: Multi-Turn Hybrid RAG Chat */}
       <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col h-[78vh]">
-        <div className="px-5 py-4 bg-gradient-to-r from-cyan-600 to-teal-600 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Sparkles className="w-5 h-5" />
-            <div>
-              <h1 className="font-extrabold text-sm sm:text-base">SocietyAI Hybrid RAG Copilot</h1>
-              <p className="text-[11px] text-cyan-100">
-                Multi-Turn Memory • PydanticOutputParser • RunnableBranch ({user?.role})
+        <div className="px-5 py-4 bg-gradient-to-r from-cyan-600 to-teal-600 text-white flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <Sparkles className="w-5 h-5 shrink-0" />
+            <div className="min-w-0">
+              <h1 className="font-extrabold text-sm sm:text-base truncate">SocietyAI Multilingual Voice Copilot</h1>
+              <p className="text-[11px] text-cyan-100 truncate">
+                English / ગુજરાતી / हिंदी • Memory • Hybrid RAG ({user?.role})
               </p>
             </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <select
+              value={voiceLang}
+              onChange={(e) => setVoiceLang(e.target.value)}
+              className="rounded-lg bg-white/15 border border-white/25 text-white text-[11px] font-bold px-2 py-1 outline-none"
+              title="Voice recognition language"
+            >
+              <option value="en-IN" className="text-slate-900">EN</option>
+              <option value="gu-IN" className="text-slate-900">GU</option>
+              <option value="hi-IN" className="text-slate-900">HI</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                if (speakerOn && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+                setSpeakerOn((v) => !v);
+              }}
+              className={`rounded-lg p-1.5 border ${speakerOn ? 'bg-white text-cyan-700 border-white' : 'bg-white/15 text-white border-white/25'}`}
+              title={speakerOn ? 'Speaker ON (click to mute)' : 'Speaker OFF (click to unmute)'}
+            >
+              {speakerOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
           </div>
         </div>
 
@@ -175,9 +238,19 @@ export default function AiCopilotPage() {
                     </span>
                   )}
                   {m.confidence && (
-                    <span className="inline-block mb-1 text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                    <span className="inline-block mb-1 mr-2 text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
                       {m.confidence}
                     </span>
+                  )}
+                  {m.role === 'assistant' && (
+                    <button
+                      type="button"
+                      onClick={() => speak(m.content, m.lang || voiceLang)}
+                      className="inline-flex align-middle mb-1 text-slate-400 hover:text-cyan-700"
+                      title="Read aloud"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </button>
                   )}
                   <p>{m.content}</p>
                 </div>
@@ -214,11 +287,21 @@ export default function AiCopilotPage() {
         </div>
 
         <form onSubmit={(e) => { e.preventDefault(); sendMessage(); }} className="p-4 bg-white border-t border-slate-200 flex gap-2">
+          <button
+            type="button"
+            onClick={toggleMic}
+            className={`rounded-xl px-3 py-2 border flex items-center justify-center shrink-0 transition ${
+              listening ? 'bg-rose-500 text-white border-rose-500 animate-pulse' : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-cyan-50 hover:text-cyan-700'
+            }`}
+            title={listening ? 'Listening... click to stop' : 'Speak your question'}
+          >
+            {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask a question or follow-up (memory enabled)..."
+            placeholder={listening ? 'Listening...' : 'Type or speak in English, ગુજરાતી, or हिंदी...'}
             className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-sm outline-none focus:border-cyan-500"
           />
           <button type="submit" disabled={loading || !input.trim()} className="rounded-xl bg-cyan-600 text-white px-4 py-2 text-sm font-bold flex items-center gap-1.5 disabled:opacity-50">
